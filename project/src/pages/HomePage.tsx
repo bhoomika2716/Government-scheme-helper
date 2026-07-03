@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
+import { useAuth } from "@/hooks/useAuth";
 import {
   Search,
   FileText,
@@ -70,6 +71,7 @@ const stats = [
 
 export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState("");
+  const { user, isAuthenticated } = useAuth();
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-navy-50 to-white dark:from-slate-900 dark:to-slate-950">
@@ -101,6 +103,51 @@ export default function HomePage() {
               Discover, understand, and apply for government schemes with AI assistance.
               YojnaSetu makes it easy for every Indian citizen to access their rightful benefits.
             </p>
+
+            {isAuthenticated && (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.2 }}
+                className="max-w-3xl mx-auto mb-10 rounded-3xl border border-blue-100 bg-white/80 p-6 shadow-lg backdrop-blur"
+              >
+                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                  <div className="text-left">
+                    <p className="text-sm font-semibold uppercase tracking-[0.2em] text-blue-600">Welcome back</p>
+                    <h2 className="text-2xl font-bold text-navy-950">{user?.name || "Citizen"}</h2>
+                    <p className="text-gray-600 mt-1">{user?.email}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <Link
+                      to="/dashboard"
+                      className="rounded-xl bg-gradient-to-r from-blue-500 to-blue-600 px-4 py-2 text-sm font-semibold text-white transition-all hover:shadow-lg"
+                    >
+                      Go to Dashboard
+                    </Link>
+                    <Link
+                      to="/schemes"
+                      className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 transition-all hover:border-blue-500 hover:text-blue-600"
+                    >
+                      Find Schemes
+                    </Link>
+                  </div>
+                </div>
+                <div className="mt-5 grid gap-3 text-left text-sm text-gray-600 md:grid-cols-3">
+                  <div className="rounded-xl bg-slate-50 p-3">
+                    <p className="font-medium text-gray-700">State</p>
+                    <p>{user?.state || "—"}</p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-3">
+                    <p className="font-medium text-gray-700">District</p>
+                    <p>{user?.district || "—"}</p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-3">
+                    <p className="font-medium text-gray-700">Occupation</p>
+                    <p>{user?.occupation || "—"}</p>
+                  </div>
+                </div>
+              </motion.div>
+            )}
 
             {/* Search Bar */}
             <div className="max-w-xl mx-auto mb-12">

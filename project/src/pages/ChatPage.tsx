@@ -15,9 +15,25 @@ import {
 import { ChatMessage } from "@/types";
 import { cn } from "@/lib/utils";
 
-const OPENROUTER_API_KEY = "YOUR_OPENROUTER_API_KEY"; // Replace with your key
+const OPENROUTER_API_KEY = import.meta.env.VITE_OPENROUTER_API_KEY?.trim() || "";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-const MODEL = "google/gemini-2.0-flash-exp:free";
+const MODEL = import.meta.env.VITE_OPENROUTER_MODEL?.trim() || "google/gemini-2.0-flash-001";
+const FALLBACK_MODELS = [MODEL, "google/gemini-2.0-flash-001", "openai/gpt-4o-mini"];
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start: () => void;
+  onstart: (() => void) | null;
+  onend: (() => void) | null;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+}
+
+interface SpeechRecognitionWindow extends Window {
+  SpeechRecognition?: new () => SpeechRecognitionLike;
+  webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+}
 
 const initialMessages: ChatMessage[] = [
   {
@@ -54,76 +70,122 @@ export default function ChatPage() {
   }, [messages]);
 
   const generateAIResponse = async (userMessage: string): Promise<string> => {
-    // Try OpenRouter API first
-    try {
-      const response = await fetch(OPENROUTER_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${OPENROUTER_API_KEY}`,
-          "HTTP-Referer": window.location.origin,
-          "X-Title": "YojnaSetu AI Assistant",
-        },
-        body: JSON.stringify({
-          model: MODEL,
-          messages: [
-            {
-              role: "system",
-              content: `You are YojnaSetu AI, a helpful assistant for Indian government schemes. You help users find eligible schemes, understand application processes, required documents, and locate government offices. Be concise, accurate, and helpful. Always respond in the same language the user asks.`,
-            },
-            ...messages.map((m) => ({
-              role: m.role as "user" | "assistant",
-              content: m.content,
-            })),
-            { role: "user", content: userMessage },
-          ],
-          max_tokens: 1000,
-          temperature: 0.7,
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`API Error: ${response.status}`);
-      }
-
-      const data = await response.json();
-      if (data.choices && data.choices[0]?.message?.content) {
-        return data.choices[0].message.content;
-      }
-      throw new Error("Invalid response format");
-    } catch (error) {
-      console.error("OpenRouter API error:", error);
-      setApiError("AI service unavailable. Using fallback responses.");
-      
-      // Fallback predefined responses
-      const lowerMsg = userMessage.toLowerCase();
-      
-      if (lowerMsg.includes("scheme") || lowerMsg.includes("eligible")) {
-        return "Based on your profile, here are some schemes you might be eligible for:\n\n1. **Pradhan Mantri Awas Yojana** - Housing subsidy\n2. **PM Kisan Samman Nidhi** - Rs. 6000/year for farmers\n3. **Ayushman Bharat** - Health insurance up to Rs. 5 lakh\n4. **National Scholarship Portal** - Education scholarships\n\nWould you like me to check your specific eligibility for any of these?";
-      }
-      
-      if (lowerMsg.includes("document") || lowerMsg.includes("required")) {
-        return "Common documents required for most schemes:\n\n• **Aadhaar Card** (Mandatory)\n• **Income Certificate**\n• **Caste/Community Certificate** (if applicable)\n• **Bank Account Details**\n• **Passport Size Photos**\n• **Domicile/Residence Proof**\n\nWould you like to know documents for a specific scheme?";
-      }
-      
-      if (lowerMsg.includes("office") || lowerMsg.includes("locat")) {
-        return "I can help you find government offices near you. Here are some common offices:\n\n• **District Collector Office** - Revenue & Administration\n• **RTO Office** - Vehicle & License Services\n• **CSC Center** - Digital Services\n• **Municipality Office** - Local Governance\n• **Taluk Office** - Revenue Services\n\nPlease share your location for nearby offices.";
-      }
-      
-      if (lowerMsg.includes("status") || lowerMsg.includes("track")) {
-        return "To track your application status, I'll need:\n\n1. **Application ID/Reference Number**\n2. **Scheme Name**\n3. **Date of Application**\n\nYou can also check status on the respective scheme portal or visit your nearest CSC center.";
-      }
-      
-      if (lowerMsg.includes("pm kisan") || lowerMsg.includes("kisan")) {
-        return "**PM Kisan Samman Nidhi** details:\n\n• **Benefit**: Rs. 6000/year (3 installments of Rs. 2000)\n• **Eligibility**: Small & marginal farmers\n• **Documents**: Aadhaar, Land Records, Bank Account\n• **Apply**: https://pmkisan.gov.in\n• **Helpline**: 155261\n\nWould you like help with the application process?";
-      }
-      
-      if (lowerMsg.includes("pmay") || lowerMsg.includes("housing")) {
-        return "**Pradhan Mantri Awas Yojana** details:\n\n• **Benefit**: Interest subsidy up to 6.5% on home loans\n• **Eligibility**: EWS/LIG (income up to Rs. 6 lakh/year)\n• **Documents**: Aadhaar, Income Certificate, Bank Passbook\n• **Apply**: https://pmaymis.gov.in\n• **Last Date**: Ongoing\n\nWould you like to check your eligibility?";
-      }
-      
-      return "Thank you for your question! I'm here to help you with government schemes and services.\n\nI can assist you with:\n• Finding eligible schemes\n• Application guidance\n• Required documents\n• Office locations\n• Status tracking\n\nCould you please provide more details about what you're looking for?";
+    const key = OPENROUTER_API_KEY.trim();
+    if (!key) {
+      setApiError("OpenRouter API key is missing. Add it to the project .env file as VITE_OPENROUTER_API_KEY.");
+      throw new Error("Missing OpenRouter API key");
     }
+
+    let lastError: Error | null = null;
+    let lastStatusCode: number | null = null;
+
+    for (const model of FALLBACK_MODELS) {
+      try {
+        const response = await fetch(OPENROUTER_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${key}`,
+            "HTTP-Referer": window.location.origin,
+            "X-Title": "YojnaSetu AI Assistant",
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              {
+                role: "system",
+                content: `You are YojnaSetu AI, a helpful assistant for Indian government schemes. You help users find eligible schemes, understand application processes, required documents, and locate government offices. Be concise, accurate, and helpful. Always respond in the same language the user asks.`,
+              },
+              ...messages.map((m) => ({
+                role: m.role as "user" | "assistant",
+                content: m.content,
+              })),
+              { role: "user", content: userMessage },
+            ],
+            max_tokens: 1000,
+            temperature: 0.7,
+          }),
+        });
+
+        lastStatusCode = response.status;
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          const message = data?.error?.message || data?.message || `API Error: ${response.status}`;
+          const lowerMessage = message.toLowerCase();
+
+          if (response.status === 404 || lowerMessage.includes("no endpoints found") || lowerMessage.includes("model not found") || lowerMessage.includes("not available")) {
+            lastError = new Error(message);
+            continue;
+          }
+
+          throw new Error(message);
+        }
+
+        if (data?.choices?.[0]?.message?.content) {
+          return data.choices[0].message.content;
+        }
+        throw new Error("Invalid response format");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Unknown error";
+        const lowerMessage = message.toLowerCase();
+        const shouldRetry = lastStatusCode === 404 || lowerMessage.includes("no endpoints found") || lowerMessage.includes("model not found") || lowerMessage.includes("not available");
+
+        if (shouldRetry) {
+          lastError = new Error(message);
+          continue;
+        }
+
+        console.error("OpenRouter API error:", error);
+        const friendlyMessage = message.includes("401") || lowerMessage.includes("unauthorized")
+          ? "The OpenRouter API key was rejected. Please verify the key and try again."
+          : message.includes("429") || lowerMessage.includes("rate limit")
+            ? "OpenRouter is rate limiting requests. Please wait a moment and try again."
+            : `AI request failed: ${message}`;
+        setApiError(friendlyMessage);
+
+        const lowerMsg = userMessage.toLowerCase();
+
+        if (lowerMsg.includes("scheme") || lowerMsg.includes("eligible")) {
+          return "Based on your profile, here are some schemes you might be eligible for:\n\n1. **Pradhan Mantri Awas Yojana** - Housing subsidy\n2. **PM Kisan Samman Nidhi** - Rs. 6000/year for farmers\n3. **Ayushman Bharat** - Health insurance up to Rs. 5 lakh\n4. **National Scholarship Portal** - Education scholarships\n\nWould you like me to check your specific eligibility for any of these?";
+        }
+
+        if (lowerMsg.includes("document") || lowerMsg.includes("required")) {
+          return "Common documents required for most schemes:\n\n• **Aadhaar Card** (Mandatory)\n• **Income Certificate**\n• **Caste/Community Certificate** (if applicable)\n• **Bank Account Details**\n• **Passport Size Photos**\n• **Domicile/Residence Proof**\n\nWould you like to know documents for a specific scheme?";
+        }
+
+        if (lowerMsg.includes("office") || lowerMsg.includes("locat")) {
+          return "I can help you find government offices near you. Here are some common offices:\n\n• **District Collector Office** - Revenue & Administration\n• **RTO Office** - Vehicle & License Services\n• **CSC Center** - Digital Services\n• **Municipality Office** - Local Governance\n• **Taluk Office** - Revenue Services\n\nPlease share your location for nearby offices.";
+        }
+
+        if (lowerMsg.includes("status") || lowerMsg.includes("track")) {
+          return "To track your application status, I'll need:\n\n1. **Application ID/Reference Number**\n2. **Scheme Name**\n3. **Date of Application**\n\nYou can also check status on the respective scheme portal or visit your nearest CSC center.";
+        }
+
+        if (lowerMsg.includes("pm kisan") || lowerMsg.includes("kisan")) {
+          return "**PM Kisan Samman Nidhi** details:\n\n• **Benefit**: Rs. 6000/year (3 installments of Rs. 2000)\n• **Eligibility**: Small & marginal farmers\n• **Documents**: Aadhaar, Land Records, Bank Account\n• **Apply**: https://pmkisan.gov.in\n• **Helpline**: 155261\n\nWould you like help with the application process?";
+        }
+
+        if (lowerMsg.includes("pmay") || lowerMsg.includes("housing")) {
+          return "**Pradhan Mantri Awas Yojana** details:\n\n• **Benefit**: Interest subsidy up to 6.5% on home loans\n• **Eligibility**: EWS/LIG (income up to Rs. 6 lakh/year)\n• **Documents**: Aadhaar, Income Certificate, Bank Passbook\n• **Apply**: https://pmaymis.gov.in\n• **Last Date**: Ongoing\n\nWould you like to check your eligibility?";
+        }
+
+        return "Thank you for your question! I'm here to help you with government schemes and services.\n\nI can assist you with:\n• Finding eligible schemes\n• Application guidance\n• Required documents\n• Office locations\n• Status tracking\n\nCould you please provide more details about what you're looking for?";
+      }
+    }
+
+    if (lastError) {
+      const message = lastError.message;
+      console.error("OpenRouter API error:", lastError);
+      const friendlyMessage = message.includes("401") || message.toLowerCase().includes("unauthorized")
+        ? "The OpenRouter API key was rejected. Please verify the key and try again."
+        : message.includes("429") || message.toLowerCase().includes("rate limit")
+          ? "OpenRouter is rate limiting requests. Please wait a moment and try again."
+          : `AI request failed: ${message}`;
+      setApiError(friendlyMessage);
+    }
+
+    throw lastError ?? new Error("Unable to get a response from the AI service.");
   };
 
   const handleSend = async () => {
@@ -158,16 +220,23 @@ export default function ChatPage() {
   };
 
   const handleVoiceInput = () => {
-    if ("webkitSpeechRecognition" in window || "SpeechRecognition" in window) {
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      const recognition = new SpeechRecognition();
+    const speechWindow = window as SpeechRecognitionWindow;
+    if (speechWindow.webkitSpeechRecognition || speechWindow.SpeechRecognition) {
+      const SpeechRecognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+      const recognition = SpeechRecognition ? new SpeechRecognition() : null;
+
+      if (!recognition) {
+        alert("Speech recognition is not available right now.");
+        return;
+      }
+
       recognition.lang = "en-IN";
       recognition.continuous = false;
       recognition.interimResults = false;
 
       recognition.onstart = () => setIsListening(true);
       recognition.onend = () => setIsListening(false);
-      recognition.onresult = (event: any) => {
+      recognition.onresult = (event) => {
         const transcript = event.results[0][0].transcript;
         setInput(transcript);
         setTimeout(() => {

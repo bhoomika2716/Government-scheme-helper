@@ -187,7 +187,8 @@ export default function SignupPage() {
                     value={formData.state}
                     onChange={handleChange}
                     required
-                    className="w-full pl-11 pr-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none bg-white"
+                    className="w-full pl-11 pr-4 py-3 rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none"
+                    style={{ colorScheme: "light" }}
                   >
                     <option value="">Select State</option>
                     {states.map((s) => (
@@ -219,7 +220,8 @@ export default function SignupPage() {
                   value={formData.occupation}
                   onChange={handleChange}
                   required
-                  className="w-full pl-11 pr-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none bg-white"
+                  className="w-full pl-11 pr-4 py-3 rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none"
+                  style={{ colorScheme: "light" }}
                 >
                   <option value="">Select Occupation</option>
                   {occupations.map((o) => (

@@ -15,7 +15,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate("/dashboard", { replace: true });
+      navigate("/", { replace: true });
     }
   }, [isAuthenticated, navigate]);
 
@@ -28,7 +28,7 @@ export default function LoginPage() {
     if (error) {
       setError(error.message || "Invalid credentials");
     } else {
-      navigate("/dashboard");
+      navigate("/", { replace: true });
     }
 
     setIsLoading(false);

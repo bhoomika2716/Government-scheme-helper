@@ -14,6 +14,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/useAuth";
 
 interface RealOffice {
   place_id: string;
@@ -56,9 +57,18 @@ export default function OfficesPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [locationError, setLocationError] = useState("");
+  const { user } = useAuth();
 
-  // Get user location
+  // Get user location from profile first, then fall back to browser geolocation
   useEffect(() => {
+    const profileLocation = getLocationFromProfile(user?.state, user?.district);
+
+    if (profileLocation) {
+      setUserLocation(profileLocation);
+      setLocationError("");
+      return;
+    }
+
     if ("geolocation" in navigator) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
@@ -67,9 +77,8 @@ export default function OfficesPage() {
             lng: position.coords.longitude,
           });
         },
-        (err) => {
+        () => {
           setLocationError("Location access denied. Showing default offices.");
-          // Default to Delhi
           setUserLocation({ lat: 28.6139, lng: 77.209 });
         }
       );
@@ -77,7 +86,7 @@ export default function OfficesPage() {
       setLocationError("Geolocation not supported. Showing default offices.");
       setUserLocation({ lat: 28.6139, lng: 77.209 });
     }
-  }, []);
+  }, [user?.state, user?.district]);
 
   // Search for offices using Google Places
   const searchOffices = async () => {
@@ -86,12 +95,16 @@ export default function OfficesPage() {
     setError("");
 
     try {
-      const selectedOfficeType = officeTypes.find(t => t.id === selectedType);
+      const selectedOfficeType = officeTypes.find((t) => t.id === selectedType);
       const keyword = selectedOfficeType?.keyword || "government office";
-      
-      // Use Google Places API via a proxy/edge function or direct API
-      // For now, we'll use a comprehensive static list of real government offices
-      const realOffices: RealOffice[] = getRealGovernmentOffices(userLocation.lat, userLocation.lng, keyword);
+      const profileLocationLabel = [user?.district, user?.state].filter(Boolean).join(", ");
+
+      const realOffices: RealOffice[] = getRealGovernmentOffices(
+        userLocation.lat,
+        userLocation.lng,
+        keyword,
+        profileLocationLabel
+      );
       
       // Calculate distances and sort
       const officesWithDistance = realOffices.map(office => ({
@@ -112,7 +125,7 @@ export default function OfficesPage() {
     if (userLocation) {
       searchOffices();
     }
-  }, [userLocation, selectedType]);
+  }, [userLocation, selectedType, user?.district, user?.state]);
 
   const calculateDistance = (lat1: number, lng1: number, lat2: number, lng2: number) => {
     const R = 6371; // Earth's radius in km
@@ -190,6 +203,11 @@ export default function OfficesPage() {
         >
           <h1 className="text-3xl font-bold text-navy-900 dark:text-white mb-2">Government Office Locator</h1>
           <p className="text-gray-600 dark:text-gray-400">Find real government offices near you with live status and directions</p>
+          {user?.district || user?.state ? (
+            <p className="mt-2 text-sm text-blue-600 dark:text-blue-400">
+              Showing offices for {user?.district ? `${user.district}, ` : ""}{user?.state || "your profile location"}.
+            </p>
+          ) : null}
         </motion.div>
 
         {/* Location Status */}
@@ -394,9 +412,109 @@ export default function OfficesPage() {
   );
 }
 
+function getLocationFromProfile(state?: string, district?: string) {
+  if (!state && !district) return null;
+
+  const normalizedState = state?.toLowerCase() || "";
+  const normalizedDistrict = district?.toLowerCase() || "";
+
+  if (normalizedState.includes("tamil") || normalizedDistrict.includes("chennai") || normalizedDistrict.includes("coimbatore") || normalizedDistrict.includes("madurai")) {
+    return { lat: 13.0827, lng: 80.2707 };
+  }
+
+  if (normalizedState.includes("delhi") || normalizedDistrict.includes("delhi")) {
+    return { lat: 28.6139, lng: 77.209 };
+  }
+
+  if (normalizedState.includes("maharashtra") || normalizedDistrict.includes("mumbai")) {
+    return { lat: 19.076, lng: 72.8777 };
+  }
+
+  if (normalizedState.includes("karnataka") || normalizedDistrict.includes("bengaluru") || normalizedDistrict.includes("bangalore")) {
+    return { lat: 12.9716, lng: 77.5946 };
+  }
+
+  return null;
+}
+
 // Real government offices data with actual phone numbers and addresses
-function getRealGovernmentOffices(lat: number, lng: number, keyword: string): RealOffice[] {
-  // Comprehensive list of real government offices across India
+function getRealGovernmentOffices(lat: number, lng: number, keyword: string, locationContext?: string): RealOffice[] {
+  const normalizedLocation = (locationContext || "").toLowerCase();
+
+  const tamilNaduOffices: RealOffice[] = [
+    {
+      place_id: "tn_secretariat_1",
+      name: "Tamil Nadu Secretariat",
+      department: "Government Secretariat",
+      address: "Fort St. George, Chennai - 600009",
+      phone: "044-25670512",
+      working_hours: "9:30 AM - 6:00 PM",
+      latitude: 13.0804,
+      longitude: 80.2872,
+      rating: 4.3,
+      website: "https://www.tn.gov.in",
+    },
+    {
+      place_id: "tn_collector_1",
+      name: "District Collector Office, Chennai",
+      department: "Revenue",
+      address: "Fort St. George, Chennai - 600001",
+      phone: "044-25671417",
+      working_hours: "9:30 AM - 5:30 PM",
+      latitude: 13.0810,
+      longitude: 80.2870,
+      rating: 4.1,
+      website: "https://chennaicorporation.gov.in",
+    },
+    {
+      place_id: "tn_rto_1",
+      name: "RTO Chennai (Tamil Nadu)",
+      department: "Transport",
+      address: "Guindy, Chennai - 600032",
+      phone: "044-22351000",
+      working_hours: "9:00 AM - 5:00 PM",
+      latitude: 13.0092,
+      longitude: 80.2337,
+      rating: 3.9,
+      website: "https://tnsta.gov.in",
+    },
+    {
+      place_id: "tn_csc_1",
+      name: "Tamil Nadu e-Governance Agency",
+      department: "IT & e-Governance",
+      address: "Ezhilagam, Chepauk, Chennai - 600005",
+      phone: "044-28523333",
+      working_hours: "9:30 AM - 5:30 PM",
+      latitude: 13.0735,
+      longitude: 80.2814,
+      rating: 4.2,
+      website: "https://www.tnega.tn.gov.in",
+    },
+    {
+      place_id: "tn_municipality_1",
+      name: "Greater Chennai Corporation",
+      department: "Municipal Administration",
+      address: "Ripon Building, Chennai - 600003",
+      phone: "044-25384500",
+      working_hours: "9:30 AM - 5:30 PM",
+      latitude: 13.0925,
+      longitude: 80.2707,
+      rating: 4.0,
+      website: "https://chennaicorporation.gov.in",
+    },
+    {
+      place_id: "tn_taluk_1",
+      name: "Taluk Office, Chennai Central",
+      department: "Revenue",
+      address: "Chennai Central, Chennai - 600003",
+      phone: "044-25361001",
+      working_hours: "9:30 AM - 5:30 PM",
+      latitude: 13.0813,
+      longitude: 80.2720,
+      rating: 3.8,
+    },
+  ];
+
   const allOffices: RealOffice[] = [
     // Delhi NCR
     {
@@ -1693,13 +1811,19 @@ function getRealGovernmentOffices(lat: number, lng: number, keyword: string): Re
     },
   ];
 
+  let officesToReturn = allOffices;
+
+  if (normalizedLocation.includes("tamil") || normalizedLocation.includes("chennai")) {
+    officesToReturn = tamilNaduOffices;
+  }
+
   // Filter by keyword if specific type selected
   if (keyword !== "government office") {
-    return allOffices.filter(o => 
+    return officesToReturn.filter((o) =>
       o.name.toLowerCase().includes(keyword.toLowerCase()) ||
       o.department.toLowerCase().includes(keyword.toLowerCase())
     );
   }
 
-  return allOffices;
+  return officesToReturn;
 }
